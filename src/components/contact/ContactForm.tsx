@@ -12,10 +12,12 @@ import { CONTACT, CONTACT_TOPICS } from "@/content/contact";
 import { COMPANY } from "@/content/site";
 import { CONTACT_LIMITS, firstName, validateContact } from "@/lib/contact";
 import type { ContactErrors, ContactInput } from "@/lib/contact";
+import { mapContactErrors } from "@/lib/lead-errors";
+import { createSubmitter } from "@/lib/submit-lead";
 import { ContactLine } from "./ContactLine";
 import styles from "./ContactForm.module.css";
 
-type Status = "idle" | "sending" | "failed";
+type Status = "idle" | "sending" | "failed" | "limited";
 
 interface ContactFormProps {
   /** Called once the message was accepted. The parent swaps the page for the "Message sent" panel. */
@@ -46,6 +48,7 @@ function FailedPanel() {
 export function ContactForm({ onSent }: ContactFormProps) {
   const { form } = CONTACT;
   const [status, setStatus] = useState<Status>("idle");
+  const [submitLead] = useState(() => createSubmitter("/api/contact"));
   const [errors, setErrors] = useState<ContactErrors>({});
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -70,21 +73,21 @@ export function ContactForm({ onSent }: ContactFormProps) {
     }
 
     setStatus("sending");
-    try {
-      const res = await fetch("/api/contact", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const result = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-      if (res.ok && result?.ok === true) {
-        onSent(firstName(input.name), input.email.trim());
+    const trap = String(data.get("hp_check") ?? "");
+    const result = await submitLead(input, trap);
+    if (result.kind === "sent") {
+      onSent(firstName(input.name), input.email.trim());
+      return;
+    }
+    if (result.kind === "invalid") {
+      const mapped = mapContactErrors(result.errors);
+      if (Object.keys(mapped).length > 0) {
+        setErrors(mapped);
+        setStatus("idle");
         return;
       }
-      setStatus("failed");
-    } catch {
-      setStatus("failed");
     }
+    setStatus(result.kind === "rate_limited" ? "limited" : "failed");
   }
 
   return (
@@ -157,8 +160,23 @@ export function ContactForm({ onSent }: ContactFormProps) {
             ) : null}
           </div>
 
+          <div
+            aria-hidden="true"
+            style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}
+          >
+            <label>
+              Leave this field empty
+              <input type="text" name="hp_check" tabIndex={-1} autoComplete="off" defaultValue="" />
+            </label>
+          </div>
+
           <div className={styles.actions}>
             {status === "failed" ? <FailedPanel /> : null}
+            {status === "limited" ? (
+              <p className={styles.error} role="alert">
+                {form.limited}
+              </p>
+            ) : null}
             <Button type="submit" fullWidth loading={status === "sending"} loadingLabel={form.sending}>
               {status === "failed" ? form.retry : form.submit}
             </Button>

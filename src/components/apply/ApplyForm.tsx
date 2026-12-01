@@ -18,9 +18,11 @@ import { COMPANY } from "@/content/site";
 import { APPLY_LIMITS, validateApply } from "@/lib/apply";
 import type { ApplyErrors, ApplyInput } from "@/lib/apply";
 import { firstName } from "@/lib/contact";
+import { mapApplyErrors } from "@/lib/lead-errors";
+import { createSubmitter } from "@/lib/submit-lead";
 import styles from "./ApplyForm.module.css";
 
-type Status = "idle" | "sending" | "failed";
+type Status = "idle" | "sending" | "failed" | "limited";
 
 interface ApplyFormProps {
   /** Called once the application was accepted. The parent swaps the page for the "sent" panel. */
@@ -55,6 +57,7 @@ export function ApplyForm({ onSent }: ApplyFormProps) {
   const { country: siteCountry } = useCountry();
 
   const [status, setStatus] = useState<Status>("idle");
+  const [submitLead] = useState(() => createSubmitter("/api/apply"));
   const [errors, setErrors] = useState<ApplyErrors>({});
   const [routeCount, setRouteCount] = useState(1);
   const [countryChoice, setCountryChoice] = useState<string>(ACTIVE_COUNTRIES.length === 1 ? ACTIVE_COUNTRIES[0] : "");
@@ -94,21 +97,21 @@ export function ApplyForm({ onSent }: ApplyFormProps) {
     }
 
     setStatus("sending");
-    try {
-      const res = await fetch("/api/apply", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      const result = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-      if (res.ok && result?.ok === true) {
-        onSent(firstName(input.name), input.email.trim());
+    const trap = String(data.get("hp_check") ?? "");
+    const result = await submitLead(input, trap);
+    if (result.kind === "sent") {
+      onSent(firstName(input.name), input.email.trim());
+      return;
+    }
+    if (result.kind === "invalid") {
+      const mapped = mapApplyErrors(result.errors);
+      if (Object.keys(mapped).length > 0) {
+        setErrors(mapped);
+        setStatus("idle");
         return;
       }
-      setStatus("failed");
-    } catch {
-      setStatus("failed");
     }
+    setStatus(result.kind === "rate_limited" ? "limited" : "failed");
   }
 
   return (
@@ -253,8 +256,23 @@ export function ApplyForm({ onSent }: ApplyFormProps) {
             ) : null}
           </div>
 
+          <div
+            aria-hidden="true"
+            style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}
+          >
+            <label>
+              Leave this field empty
+              <input type="text" name="hp_check" tabIndex={-1} autoComplete="off" defaultValue="" />
+            </label>
+          </div>
+
           <div className={styles.actions}>
             {status === "failed" ? <FailedPanel /> : null}
+            {status === "limited" ? (
+              <p className={styles.error} role="alert">
+                {form.limited}
+              </p>
+            ) : null}
             <Button type="submit" fullWidth loading={status === "sending"} loadingLabel={form.sending}>
               {status === "failed" ? form.retry : form.submit}
             </Button>

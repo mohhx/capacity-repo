@@ -51,6 +51,8 @@ export const APPLY = {
     consentError: "Please agree to continue",
     submit: "Apply to list capacity",
     sending: "Sending…",
+    // DRAFT: no Figma copy for the daily limit.
+    limited: "You have already sent several requests with this email today. Please try again tomorrow.",
     retry: "Try again",
     note: "No account, no password, no uploads.",
   },

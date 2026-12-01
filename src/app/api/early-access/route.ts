@@ -1,5 +1,6 @@
 import { validateEarly } from "@/lib/early-access";
 import type { EarlyInput } from "@/lib/early-access";
+import { forwardLead, isIdempotencyKey, isTrap } from "@/lib/leads-api";
 
 const MAX_BODY_BYTES = 20_000;
 
@@ -8,11 +9,11 @@ function str(value: unknown): string {
 }
 
 /**
- * Validates the early-access request. No email provider is connected yet, so a valid request returns 503
- * "not_configured" (the page shows its "could not send" state) and is never claimed as sent. For local review of the
- * "sent" state, put CONTACT_DEMO=1 in .env.local and restart `npm run dev`. The flag is ignored in production builds.
- * Do not log the submitted details. TODO: when a provider is chosen, send the request here and return { ok: true }
- * only if it was accepted.
+ * Validates the early-access request, then forwards it to the CAPACITY Leads API (server to server, contract v1.1).
+ * The browser sends an Idempotency-Key and it is passed on unchanged, so a retry never stores a second copy.
+ * Success is returned only when the Leads API answers 200 with { ok: true }. Every other outcome is a failure.
+ * For local review of the "sent" screen without calling the API, put CONTACT_DEMO=1 in .env.local and restart
+ * `npm run dev`. The flag is ignored in production builds. Do not log the submitted details.
  */
 export async function POST(request: Request) {
   const declared = Number(request.headers.get("content-length") ?? 0);
@@ -56,8 +57,27 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, reason: "invalid", errors }, { status: 400 });
   }
 
+  if (isTrap(raw.hp_check)) {
+    return Response.json({ ok: false, reason: "invalid" }, { status: 400 });
+  }
+
   if (process.env.CONTACT_DEMO === "1" && process.env.NODE_ENV !== "production") {
     return Response.json({ ok: true });
   }
-  return Response.json({ ok: false, reason: "not_configured" }, { status: 503 });
+
+  const key = request.headers.get("idempotency-key") ?? "";
+  if (!isIdempotencyKey(key)) {
+    return Response.json({ ok: false, reason: "invalid" }, { status: 400 });
+  }
+
+  // The API wants frequency omitted when nothing was chosen, never an empty string.
+  const { frequency, ...rest } = input;
+  const payload = frequency ? { ...rest, frequency } : rest;
+
+  const result = await forwardLead("early-access", payload, key);
+  if (result.ok) return Response.json({ ok: true });
+  return Response.json(
+    { ok: false, reason: result.reason, ...(result.errors ? { errors: result.errors } : {}) },
+    { status: result.status },
+  );
 }
