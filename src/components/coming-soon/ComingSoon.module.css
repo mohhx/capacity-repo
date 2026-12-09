@@ -73,6 +73,9 @@
 
 .formArea {
   min-width: 0;
+  /* Tighter form card on this page only. Other pages leave these unset and keep their defaults. */
+  --form-pad: var(--space-6);
+  --form-gap: 0.625rem;
 }
 
 .tabs {
