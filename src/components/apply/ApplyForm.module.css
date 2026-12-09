@@ -1,18 +1,18 @@
 /* Two classes so these win over Card's own padding and radius whatever the CSS order. */
 .wrap .card {
-  padding: var(--space-6);
+  padding: var(--form-pad, var(--space-6));
   border-radius: var(--radius-panel);
 }
 
 @media (min-width: 768px) {
   .wrap .card {
-    padding: var(--space-8);
+    padding: var(--form-pad, var(--space-8));
   }
 }
 
 .form {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--form-gap, var(--space-3));
 }
 
 .title {
@@ -24,7 +24,7 @@
 
 .pair {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--form-gap, var(--space-3));
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -37,7 +37,7 @@
 
 .routes {
   display: grid;
-  gap: var(--space-3);
+  gap: var(--form-gap, var(--space-3));
 }
 
 .addRoute {
